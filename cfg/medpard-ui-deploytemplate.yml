@@ -1,0 +1,242 @@
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - DEPLOY YAML FILE - - - - - - - - - -
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# This yaml file gets processed to create kubernetes
+#   object definitions based on the parameters.
+# Some parameter guidance follows:
+#   Parameter PROJECT_NAME
+#       The name of your project to which the deployment will be performed.
+#   Parameter APPLICATION_NAME
+#       The name of your application which gets deployed.
+#   Parameter ENV
+#       The name of the environment.
+#   Parameter NUMBER_OF_PODS
+#       The number of pods that need to be spun up.
+#   Parameter IMAGE_PROJECT_NAME
+#       The name of the project where the image getting deployed resides.
+#   Parameter IMAGE_NAME
+#       The name of the image getting deployed.
+#   Parameter TAG
+#       The tag of the image getting deployed.
+# Please do also refer to the guidance available at:
+#   https://docs.openshift.com/container-platform/3.7/dev_guide/builds/basic_deploy_operations.html
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+apiVersion: v1
+kind: Template
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - - PARAMETERS - - - - - - - - - - -
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+parameters:
+- name: PROJECT_NAME
+- name: APPLICATION_NAME
+- name: NODE_ENV
+- name: PORT
+- name: NUMBER_OF_REPLICAS
+- name: IMAGE_PROJECT_NAME
+  value: exts-image
+- name: TAG
+- name: IMAGE_REPO
+  value: exts
+- name: REPO_URL
+- name: APPLICATION_TIER
+  value: '2'
+- name: NOV_ROUTE_HOST
+- name: LIMITS_MEMORY
+- name: REQUEST_CPU
+- name: REQUEST_MEMORY
+- name: RESOURCE_TARGET_TYPE
+- name: RESOURCE_TARGET_AVERAGEUTILIZATION
+- name: MIN_REPLICAS
+- name: MAX_REPLICAS
+- name: RESOURCE_NAME
+
+
+
+
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - - METADATA - - - - - - - - - - - -
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+metadata:
+  name: ${APPLICATION_NAME}-deploy-template
+  labels:
+    app: ${APPLICATION_NAME}
+    environment: ${NODE_ENV}
+    tier: frontend
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+objects:
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # - - - - - - - - - - - OBJECT Deployment - - - - -
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      namespace: ${PROJECT_NAME}
+      name: ${APPLICATION_NAME}
+      labels:
+        app: ${APPLICATION_NAME}
+        app.ocp.gws.com/tier: ${APPLICATION_TIER}
+        deployment: ${APPLICATION_NAME}
+    spec:
+      replicas: ${{NUMBER_OF_REPLICAS}}
+      selector:
+        matchLabels:
+          deployment: ${APPLICATION_NAME}
+      strategy:
+        type: RollingUpdate
+        rollingUpdate:
+          maxUnavailable: 25%
+          maxSurge: 25%
+      paused: false
+      revisionHistoryLimit: 15
+      progressDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            app: ${APPLICATION_NAME}
+            deployment: ${APPLICATION_NAME}
+        spec:
+          containers:
+            - env:
+              - name: APPLICATION_NAME
+                value: ${APPLICATION_NAME}
+              - name: NODE_ENV
+                value: ${NODE_ENV}
+              - name: TAG
+                value: ${TAG}
+              - name: PORT
+                value: ${PORT}
+              ports:
+              - containerPort: 8080
+                protocol: TCP
+              image: ${REPO_URL}/${IMAGE_REPO}/${APPLICATION_NAME}:${TAG}
+              imagePullPolicy: IfNotPresent
+              name: ${APPLICATION_NAME}
+              readinessProbe:
+                tcpSocket:
+                  port: 8080
+                initialDelaySeconds: 60
+                periodSeconds: 5
+                timeoutSeconds: 15
+                successThreshold: 1
+                failureThreshold: 1
+              livenessProbe:
+                tcpSocket:
+                  port: 8080
+                initialDelaySeconds: 60
+                periodSeconds: 30
+                timeoutSeconds: 30
+                successThreshold: 1
+                failureThreshold: 1
+              resources:
+                limits:
+                  memory: ${LIMITS_MEMORY}
+                requests:
+                  cpu: ${REQUEST_CPU}
+                  memory: ${REQUEST_MEMORY}
+
+    status: {}
+
+############ Horizontal Auto Scaler ################
+  - apiVersion: autoscaling/v2
+    kind: HorizontalPodAutoscaler
+    metadata:
+      name: ${APPLICATION_NAME}
+      namespace: ${PROJECT_NAME}
+    spec:
+      scaleTargetRef:
+        apiVersion: apps/v1
+        kind: Deployment 
+        name: ${APPLICATION_NAME} 
+      minReplicas: 1
+      maxReplicas:  2
+      metrics: 
+      - type: Resource
+        resource:
+          name: ${RESOURCE_NAME} 
+          target:
+            type: ${RESOURCE_TARGET_TYPE} 
+            averageUtilization: 60    
+    
+    
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  # - - - - - - - - - - - OBJECT Service - - - - - - - - -
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      namespace: ${PROJECT_NAME}
+      name: ${APPLICATION_NAME}
+      labels:
+        app: ${APPLICATION_NAME}
+        deployment: ${APPLICATION_NAME}
+    spec:
+      ports:
+        - name: 8080-tcp
+          port: 8080
+          protocol: TCP
+          targetPort: 8080
+      selector:
+        app: ${APPLICATION_NAME}
+        deployment: ${APPLICATION_NAME}
+      type: ClusterIP
+      sessionAffinity: None
+    status:
+      loadBalancer: {}
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - 
+  # - - - - - - - - - - - FCSO Netscaler Route - - - - - - - - 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - 
+  - apiVersion: v1
+    kind: Route
+    metadata:
+      namespace: ${PROJECT_NAME}
+      name: ${APPLICATION_NAME}
+      labels:
+        app: ${APPLICATION_NAME}
+      annotations:
+        haproxy.router.openshift.io/timeout: 60s
+        haproxy.router.openshift.io/balance: roundrobin
+        haproxy.router.openshift.io/hsts_header: max-age=31536000
+        haproxy.router.openshift.io/disable_cookies: "true"
+        haproxy.router.openshift.io/rate-limit-connections: "true"
+
+    spec:
+      path: "/"
+      port:
+        targetPort: 8080-tcp
+      tls:
+        termination: edge
+        insecureEdgeTerminationPolicy: Redirect  
+      to:
+        kind: Service
+        name: ${APPLICATION_NAME}
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - 
+  # - - - - - - - - - - - FCSO Netscaler Route - - - - - - - - 
+  # - - - - - - - - - - - - - - - - - - - - - - - - - - - 
+  - apiVersion: v1
+    kind: Route
+    metadata:
+      namespace: ${PROJECT_NAME}
+      name: ${APPLICATION_NAME}-external
+      labels:
+        app: ${APPLICATION_NAME}
+      annotations:
+        haproxy.router.openshift.io/timeout: 60s
+        haproxy.router.openshift.io/balance: roundrobin
+        haproxy.router.openshift.io/hsts_header: max-age=31536000
+        haproxy.router.openshift.io/disable_cookies: "true"
+        haproxy.router.openshift.io/rate-limit-connections: "true"
+
+    spec:
+      host: ${NOV_ROUTE_HOST}
+      path: "/"
+      port:
+        targetPort: 8080-tcp
+      tls:
+        termination: edge
+        insecureEdgeTerminationPolicy: Redirect 
+      to:
+        kind: Service
+        name: ${APPLICATION_NAME}      
+
+
+      

@@ -1,0 +1,8 @@
+{
+    "name": "install-libs",
+    "version": "1.0.0",
+    "description": "This package is to install libraries needed to run application in OpenShift ",
+    "overrides": {
+        "body-parser": "2.2.1"
+    }
+}

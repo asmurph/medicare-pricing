@@ -1,0 +1,114 @@
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - BUILD YAML FILE - - - - - - - - - -
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# This yaml file gets processed to create kubernetes
+#   object definitions based on the parameters.
+# Some parameter guidance follows:
+#   Parameter IMAGE_NAME
+#       This would be the name of your docker image that gets created.
+#       Should start with a small letter (a-z) and
+#       can contain alphabets (a-zA-Z) and hyphens (-).
+#   Parameter IMAGE_BUILD_COMPLETION_DEADLINE_SECONDS
+#       This is the build duration, is specified in seconds.
+#       The maximum duration is counted from the time when a build pod
+#       gets scheduled in the system, and defines how long it can be active,
+#       including the time needed to pull the builder image.
+#       After reaching the specified timeout, the build is terminated
+#       by OpenShift Container Platform.
+#   Parameter IMAGE_BUILD_LOG_LEVEL
+#       Image Build Log levels give you more detail about the image build itself:
+#       0: (Default) Produces output from containers running the assemble script and all encountered errors.
+#       1: Produces basic information about the executed process.
+#       2: Produces very detailed information about the executed process.
+#       3: Produces very detailed information about the executed process, and a listing of the archive contents.
+#       4: Currently produces the same information as level 3.
+#       5: Produces everything mentioned on previous levels and additionally provides docker push messages.
+#   Parameter BASE_IMAGE_PROJECT_NAME
+#       The namespace or project of the parent image.
+#   Parameter BASE_IMAGE_NAME
+#       This should be the name of the parent image based on which this image is being built.
+#   Parameter BASE_IMAGE_TAG
+#       The tag of the parent image.
+# Please do also refer to the guidance available at:
+#   https://docs.openshift.com/container-platform/3.7/dev_guide/builds/basic_build_operations.html
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+apiVersion: v1
+kind: Template
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - - PARAMETERS - - - - - - - - - - -
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+parameters:
+- name: APPLICATION_NAME
+  value: "medpard-ui"
+- name: BASE_IMAGE_PROJECT_NAME
+  value: exts-image
+- name: BASE_IMAGE_NAME
+  value: nodejs-22-base-image
+- name: BASE_IMAGE_TAG
+  value: "1.0.0"
+- name: IMAGE_BUILD_LOG_LEVEL
+  value: "0"
+- name: NPM_MIRROR
+  value: https://artifactory.fcso.com/artifactory/api/npm/npm-libs-virtual/
+  # REPO Parameters
+- name: REPO_URL
+  value: "quay-enterprise.apps.ose4-dev.fcso.net"
+- name: TAG
+- name: IMAGE_REPO
+  value: exts
+
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - - METADATA - - - - - - - - - - - -
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+metadata:
+  name: ${APPLICATION_NAME}-build-template
+  labels:
+    app: ${APPLICATION_NAME}
+  annotations:
+    imageRegistry: docker-registry.default.svc:5000
+    baseImage: ${REPO_URL}/${IMAGE_REPO}/${BASE_IMAGE_NAME}:${BASE_IMAGE_TAG}
+    buildUser: default/svc-jenkins
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+objects:
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - - OBJECT BuildConfig - - - - - - -
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+- apiVersion: v1
+  kind: BuildConfig
+  metadata:
+    name: ${APPLICATION_NAME}
+    labels:
+      app: ${APPLICATION_NAME}
+  spec:
+    completionDeadlineSeconds: 1800
+    output:
+      to:
+        kind: DockerImage
+        name: ${REPO_URL}/${IMAGE_REPO}/${APPLICATION_NAME}:${TAG}
+      pushSecret:
+        name: ${IMAGE_REPO}-pushpull-secret
+    postCommit: {}
+    resources: {}
+    source:
+      type: Binary
+      binary: {}
+    strategy:
+      sourceStrategy:
+        from:
+          kind: DockerImage
+          name: ${REPO_URL}/${IMAGE_REPO}/${BASE_IMAGE_NAME}:${BASE_IMAGE_TAG}
+        env:
+          - name: BUILD_LOGLEVEL
+            value: ${IMAGE_BUILD_LOG_LEVEL}
+        
+      type: Local
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - - OBJECT ImageStream - - - - - - -
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+- apiVersion: v1
+  kind: ImageStream
+  metadata:
+    name: ${APPLICATION_NAME}
+    labels:
+      app: ${APPLICATION_NAME}
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - -
