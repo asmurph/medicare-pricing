@@ -1,5 +1,5 @@
 export async function fetchUserInfo(request, signal) {
-    const response = await fetch("https://ldapapi.murph.local/user/user-info/v3", {
+    const response = await fetch("https://winiis.murph.local/user/user-info/v3", {
         method: "POST",
         headers: {
             "Content-Type": "application/json"
